@@ -45,10 +45,14 @@ final class ActivationManager: ObservableObject {
     /// 校验并激活。支持永久码与限时码，兼容旧版已激活用户。
     @discardableResult
     func activate(with input: String) -> Bool {
+        // 清理粘贴文本中的干扰字符：空格、换行、制表符，以及微信/备忘录常带入的零宽字符。
+        // 只保留字母、数字与连字符；这样即使激活码被自动换行成两行也能正常校验。
         let code = input
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: " ", with: "")
             .uppercased()
+            .filter { ch in
+                if ch == "-" || ch.isLetter || ch.isNumber { return true }
+                return false
+            }
 
         let device = DeviceIdentity.code()
 
