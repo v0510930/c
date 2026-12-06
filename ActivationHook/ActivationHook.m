@@ -1,6 +1,13 @@
 //
-//  ActivationHook.m
-//  1.1.2 注入式授权门禁 dylib
+//  ActivationHook.m  —  v2
+//  wloc 1.1.2 / 1.2.1 注入式授权门禁 dylib
+//
+//  v2 修复「门禁不显示、可直接进入」：
+//   1) UIWindow 必须关联 foreground active 的 UIWindowScene（SwiftUI/Scene 生命周期下
+//      initWithFrame: 创建的 window 不会渲染）
+//   2) 多通知 + 多次延迟 + watchdog 反复置顶，防止 App 自己的 window 后建盖住门禁
+//   3) Keychain 查询加 kSecAttrService，避免跨 App 误读「已激活」记录
+//   4) +load 与 constructor 双保险（dispatch_once 防重复）
 //
 //  只加一层 UI 遮挡门禁，不修改 wloc 的定位/配对/隧道任何逻辑。
 //  算法与 keygen.py / KeygenEngine.swift / ActivationManager.swift 完全一致。
@@ -18,15 +25,17 @@ static const unsigned char kSecret[32] = {
     242, 69, 248, 169, 96, 183, 99, 119, 100, 52, 230, 200, 163, 206, 157, 183,
     100, 110, 143, 254, 155, 242, 196, 63, 143, 212, 91, 125, 9, 185, 254, 143
 };
+static NSString *const kService   = @"dev.reloc.activation.hook";
 static NSString *const kUUIDKey   = @"dev.reloc.device.uuid";
 static NSString *const kRecordKey = @"dev.reloc.activation.v4";
 static NSString *const kLegacyKey = @"dev.reloc.activation.v3";
 
-#pragma mark - Keychain
+#pragma mark - Keychain（加 service 隔离，避免读到其他 App 的激活记录）
 
 static NSString *AHKeychainRead(NSString *key) {
     NSDictionary *q = @{
         (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+        (__bridge id)kSecAttrService: kService,
         (__bridge id)kSecAttrAccount: key,
         (__bridge id)kSecReturnData: @YES,
         (__bridge id)kSecMatchLimit: (__bridge id)kSecMatchLimitOne
@@ -43,6 +52,7 @@ static BOOL AHKeychainSave(NSString *value, NSString *key) {
     NSData *data = [value dataUsingEncoding:NSUTF8StringEncoding];
     NSDictionary *base = @{
         (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+        (__bridge id)kSecAttrService: kService,
         (__bridge id)kSecAttrAccount: key
     };
     NSMutableDictionary *add = [base mutableCopy];
@@ -58,6 +68,7 @@ static BOOL AHKeychainSave(NSString *value, NSString *key) {
 static void AHKeychainRemove(NSString *key) {
     NSDictionary *q = @{
         (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+        (__bridge id)kSecAttrService: kService,
         (__bridge id)kSecAttrAccount: key
     };
     SecItemDelete((__bridge CFDictionaryRef)q);
@@ -162,7 +173,6 @@ static int AHParseTimed(NSString *code, NSString *device) {
     f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
     NSDate *expiry = [f dateFromString:dayStr];
     if (!expiry) return 0;
-    // 校验日期合法性：格式化回去必须一致
     if (![[f stringFromDate:expiry] isEqualToString:dayStr]) return 0;
     NSDate *today = [f dateFromString:[f stringFromDate:[NSDate date]]];
     if ([expiry compare:today] == NSOrderedAscending) return 0;
@@ -179,15 +189,7 @@ static int AHParseTimed(NSString *code, NSString *device) {
 static BOOL AHIsActivated(void) {
     NSString *device = AHDeviceCode();
     NSString *raw = AHKeychainRead(kRecordKey);
-    if (raw.length == 0) {
-        // 迁移旧版 UserDefaults 永久授权
-        NSString *legacy = [[NSUserDefaults standardUserDefaults] stringForKey:kLegacyKey];
-        if ([legacy isEqualToString:device]) {
-            AHKeychainSave([NSString stringWithFormat:@"%@|PERMANENT", device], kRecordKey);
-            return YES;
-        }
-        return NO;
-    }
+    if (raw.length == 0) return NO;
     NSArray *parts = [raw componentsSeparatedByString:@"|"];
     if (parts.count != 2 || ![parts[0] isEqualToString:device]) return NO;
     NSString *token = parts[1];
@@ -207,10 +209,10 @@ static BOOL AHIsActivated(void) {
 }
 
 static BOOL AHActivate(NSString *input) {
-    // 白名单过滤：只保留字母/数字/连字符，兼容粘贴换行与零宽字符
     NSMutableString *clean = [NSMutableString string];
-    for (NSUInteger i = 0; i < input.length; i++) {
-        unichar ch = [[input uppercaseString] characterAtIndex:i];
+    NSString *up = [input uppercaseString];
+    for (NSUInteger i = 0; i < up.length; i++) {
+        unichar ch = [up characterAtIndex:i];
         if (ch == '-' || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')) {
             [clean appendFormat:@"%C", ch];
         }
@@ -230,6 +232,22 @@ static BOOL AHActivate(NSString *input) {
     return NO;
 }
 
+#pragma mark - 前台 UIWindowScene
+
+static UIWindowScene *AHForegroundScene(void) {
+    if (![UIApplication class]) return nil;
+    UIApplication *app = [UIApplication sharedApplication];
+    if (![app respondsToSelector:@selector(connectedScenes)]) return nil;
+    UIWindowScene *fallback = nil;
+    for (UIScene *scene in app.connectedScenes) {
+        if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+        UIWindowScene *ws = (UIWindowScene *)scene;
+        if (!fallback) fallback = ws;
+        if (ws.activationState == UISceneActivationStateForegroundActive) return ws;
+    }
+    return fallback;
+}
+
 #pragma mark - 门禁 UI
 
 @interface AHGate : NSObject <UITextFieldDelegate>
@@ -237,7 +255,11 @@ static BOOL AHActivate(NSString *input) {
 @property (nonatomic, strong) UITextField *input;
 @property (nonatomic, strong) UILabel *hint;
 @property (nonatomic, strong) NSString *deviceCode;
+@property (nonatomic, strong) NSTimer *watchdog;
 + (instancetype)shared;
+- (void)show;
+- (void)bringToFront;
+- (void)dismiss;
 @end
 
 @implementation AHGate
@@ -250,11 +272,22 @@ static BOOL AHActivate(NSString *input) {
 }
 
 - (void)show {
-    if (self.window) return;
+    if (![NSThread isMainThread]) {
+        __weak typeof(self) weak = self;
+        dispatch_async(dispatch_get_main_queue(), ^{ [weak show]; });
+        return;
+    }
+    if (self.window) { [self bringToFront]; return; }
+
     self.deviceCode = AHDeviceCode();
 
-    UIWindow *w = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
-    w.windowLevel = UIWindowLevelAlert + 100; // 盖住主界面
+    // 关键：必须关联 windowScene，否则 scene 生命周期下 window 不会被渲染
+    UIWindowScene *scene = AHForegroundScene();
+    UIWindow *w = nil;
+    if (scene) w = [[UIWindow alloc] initWithWindowScene:scene];
+    if (!w) w = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    w.frame = [UIScreen mainScreen].bounds;
+    w.windowLevel = UIWindowLevelAlert + 1000;
     w.backgroundColor = [UIColor systemBackgroundColor];
 
     UIScrollView *scroll = [[UIScrollView alloc] initWithFrame:w.bounds];
@@ -294,7 +327,6 @@ static BOOL AHActivate(NSString *input) {
     dev.clipsToBounds = YES;
     [scroll addSubview:dev]; y += 78;
 
-    // 复制设备码按钮
     UIButton *copy = [UIButton buttonWithType:UIButtonTypeSystem];
     copy.frame = CGRectMake(x, y, width, 40);
     [copy setTitle:@"复制设备码" forState:UIControlStateNormal];
@@ -342,6 +374,42 @@ static BOOL AHActivate(NSString *input) {
 
     self.window = w;
     [w makeKeyAndVisible];
+    [self startWatchdog];
+}
+
+- (void)startWatchdog {
+    if (self.watchdog) return;
+    self.watchdog = [NSTimer scheduledTimerWithTimeInterval:1.0
+                                                     target:self
+                                                   selector:@selector(tick)
+                                                   userInfo:nil
+                                                    repeats:YES];
+}
+
+- (void)tick {
+    if (AHIsActivated()) { [self dismiss]; return; }
+    [self bringToFront];
+}
+
+// 反复置顶：若 window 建立时还没有 scene（早期回调），一旦 scene 就绪就重建
+- (void)bringToFront {
+    if (!self.window) { [self show]; return; }
+    UIWindowScene *scene = AHForegroundScene();
+    if (scene && self.window.windowScene == nil) {
+        [self dismiss];
+        [self show];
+        return;
+    }
+    self.window.hidden = NO;
+    self.window.windowLevel = UIWindowLevelAlert + 1000;
+    [self.window makeKeyAndVisible];
+}
+
+- (void)dismiss {
+    [self.watchdog invalidate];
+    self.watchdog = nil;
+    self.window.hidden = YES;
+    self.window = nil;
 }
 
 - (void)copyDevice {
@@ -358,8 +426,7 @@ static BOOL AHActivate(NSString *input) {
         __weak typeof(self) weak = self;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
-            weak.window.hidden = YES;
-            weak.window = nil;
+            [weak dismiss];
         });
     } else {
         self.hint.textColor = [UIColor systemRedColor];
@@ -371,25 +438,50 @@ static BOOL AHActivate(NSString *input) {
 
 #pragma mark - 启动挂钩
 
-static void AHInstall(void) {
-    // 已激活则不显示门禁
+static void AHEnsureGate(void) {
     if (AHIsActivated()) return;
-
-    // 监听 App 启动完成通知（不依赖任何被剥离的 Swift 符号）
-    __block id observer = [[NSNotificationCenter defaultCenter]
-        addObserverForName:UIApplicationDidFinishLaunchingNotification
-                    object:nil queue:[NSOperationQueue mainQueue]
-               usingBlock:^(NSNotification * _Nonnull note) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
-                           dispatch_get_main_queue(), ^{
-                if (!AHIsActivated()) [[AHGate shared] show];
-            });
-            [[NSNotificationCenter defaultCenter] removeObserver:observer];
-        }];
+    if ([NSThread isMainThread]) {
+        [[AHGate shared] show];
+    } else {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!AHIsActivated()) [[AHGate shared] show];
+        });
+    }
 }
 
+static void AHInstallOnce(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+        NSOperationQueue *mq = [NSOperationQueue mainQueue];
+
+        [nc addObserverForName:UIApplicationDidFinishLaunchingNotification
+                        object:nil queue:mq
+                   usingBlock:^(NSNotification *n) { AHEnsureGate(); }];
+        [nc addObserverForName:UIApplicationDidBecomeActiveNotification
+                        object:nil queue:mq
+                   usingBlock:^(NSNotification *n) { AHEnsureGate(); }];
+        [nc addObserverForName:UISceneDidActivateNotification
+                        object:nil queue:mq
+                   usingBlock:^(NSNotification *n) { AHEnsureGate(); }];
+
+        // 多次延迟兜底：scene/window 可能晚于启动通知才创建
+        for (NSNumber *d in @[@0.2, @0.6, @1.5, @3.0, @6.0]) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                         (int64_t)([d doubleValue] * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{ AHEnsureGate(); });
+        }
+    });
+}
+
+@interface AHBootstrap : NSObject
+@end
+@implementation AHBootstrap
++ (void)load {
+    @autoreleasepool { AHInstallOnce(); }
+}
+@end
+
 __attribute__((constructor)) static void ah_init(void) {
-    @autoreleasepool {
-        AHInstall();
-    }
+    @autoreleasepool { AHInstallOnce(); }
 }
