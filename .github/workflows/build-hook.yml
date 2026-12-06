@@ -56,7 +56,19 @@ jobs:
           zip -qj ActivationHook-dylib.zip ActivationHook.dylib
           shasum -a 256 ActivationHook-dylib.zip
 
-      - name: Upload to Release (with base64 in notes for easy fetch)
+      - name: Commit built dylib to branch (fetch via SSH locally)
+        working-directory: wloc-ios
+        run: |
+          set -e
+          git config user.name "builder"
+          git config user.email "builder@local"
+          git checkout -B built-dylib
+          git add -f ActivationHook.dylib
+          git commit -m "Built ActivationHook.dylib (${GITHUB_REF_NAME})" || true
+          # 用 GH_TOKEN 走 https 推送（runner 带凭证）
+          git push -f origin built-dylib
+
+      - name: Upload to Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         working-directory: wloc-ios
@@ -64,14 +76,10 @@ jobs:
           set -e
           TAG="${GITHUB_REF_NAME}"
           echo "tag=$TAG"
-          B64=$(base64 < ActivationHook.dylib | tr -d '\n')
-          SHA=$(shasum -a 256 ActivationHook.dylib | awk '{print $1}')
-          printf 'ActivationHook dylib for wloc 1.1.2 injection\n\nSHA256: %s\n\nDYLIB_BASE64_BEGIN\n%s\nDYLIB_BASE64_END\n' "$SHA" "$B64" > notes.txt
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" \
-            --notes-file notes.txt \
+            --notes "ActivationHook dylib for wloc 1.1.2 injection" \
             ActivationHook-dylib.zip ActivationHook.dylib \
-            || gh release upload "$TAG" ActivationHook-dylib.zip ActivationHook.dylib \
-                 --repo "$GITHUB_REPOSITORY" --clobber
+            || true
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
