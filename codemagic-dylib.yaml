@@ -1,0 +1,69 @@
+# Codemagic CI —— 编译注入式授权门禁 dylib（arm64 iOS）
+#
+# 用途：为 1.1.2 IPA 注入遮挡式授权门禁。此 workflow 只编译 dylib，
+# 不碰 wloc 定位核心。产物 ActivationHook.dylib 发布到 GitHub Release。
+#
+# 前置条件：环境变量组 `github`（GITHUB_TOKEN，repo 权限，Secure）。
+# 触发方式：推送 tag `hook-build-*`。
+
+workflows:
+  activation-hook:
+    name: ActivationHook dylib
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      xcode: "27.1"
+      groups:
+        - github
+    triggering:
+      events:
+        - tag
+      tag_patterns:
+        - pattern: "hook-build-*"
+          include: true
+    scripts:
+      - name: 打印工具链
+        script: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: 编译 arm64 iOS dylib
+        script: |
+          set -e
+          cd "$CM_BUILD_DIR/ActivationHook"
+          chmod +x build-dylib.sh
+          ./build-dylib.sh
+          test -s ActivationHook.dylib
+          lipo -info ActivationHook.dylib
+          otool -L ActivationHook.dylib | head -20
+
+      - name: 打包 dylib 供下载
+        script: |
+          set -e
+          cd "$CM_BUILD_DIR"
+          cp ActivationHook/ActivationHook.dylib .
+          zip -qj ActivationHook-dylib.zip ActivationHook.dylib
+          echo "DYLIB_ZIP=$CM_BUILD_DIR/ActivationHook-dylib.zip" >> "$CM_ENV"
+    artifacts:
+      - $CM_BUILD_DIR/ActivationHook.dylib
+      - $CM_BUILD_DIR/ActivationHook-dylib.zip
+    publishing:
+      scripts:
+        - name: 发布 dylib 到 GitHub Release
+          script: |
+            set -e
+            TAG="$CM_TAG"
+            if [ -z "$TAG" ]; then TAG=$(git describe --tags --exact-match 2>/dev/null || true); fi
+            echo "tag=$TAG"
+            if [ -z "$GITHUB_TOKEN" ]; then
+              echo "无 GITHUB_TOKEN，跳过发布，从 Artifacts 下载。" >&2
+              exit 0
+            fi
+            command -v gh >/dev/null 2>&1 || brew install gh
+            ZIP="$CM_BUILD_DIR/ActivationHook-dylib.zip"
+            if gh release view "$TAG" --repo "$CM_REPO_SLUG" >/dev/null 2>&1; then
+              gh release upload "$TAG" "$ZIP" --repo "$CM_REPO_SLUG" --clobber
+            else
+              gh release create "$TAG" --repo "$CM_REPO_SLUG" --title "$TAG" \
+                --notes "ActivationHook dylib for wloc 1.1.2 injection" "$ZIP"
+            fi
