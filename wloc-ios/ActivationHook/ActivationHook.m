@@ -10,6 +10,7 @@
 #import <Security/Security.h>
 #import <CommonCrypto/CommonCrypto.h>
 #include <objc/runtime.h>
+#include <string.h>
 
 #pragma mark - 配置（与注册机一致）
 

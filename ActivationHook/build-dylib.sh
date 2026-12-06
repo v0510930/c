@@ -16,7 +16,6 @@ echo "SDK: $SDK"
   -framework Foundation \
   -framework UIKit \
   -framework Security \
-  -framework CommonCrypto \
   -o ActivationHook.dylib \
   ActivationHook.m
 
