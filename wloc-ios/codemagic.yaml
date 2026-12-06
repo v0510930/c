@@ -212,3 +212,60 @@ workflows:
                 --notes "$NOTES" \
                 "$IPA" "$TUNNEL_IPA"
             fi
+
+
+  # ===== 注入式授权门禁 dylib（wloc 1.1.2 用）=====
+  # 只编译一个 arm64 iOS 动态库，不碰定位核心；tag hook-build-* 触发。
+  activation-hook:
+    name: ActivationHook dylib (for 1.1.2 injection)
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      xcode: "27.1"
+      groups:
+        - github
+    triggering:
+      events:
+        - tag
+      tag_patterns:
+        - pattern: "hook-build-*"
+          include: true
+    scripts:
+      - name: 编译 arm64 iOS dylib
+        script: |
+          set -e
+          cd "$CM_BUILD_DIR/wloc-ios/ActivationHook"
+          chmod +x build-dylib.sh
+          ./build-dylib.sh
+          test -s ActivationHook.dylib
+          lipo -info ActivationHook.dylib
+      - name: 打包 dylib
+        script: |
+          set -e
+          cd "$CM_BUILD_DIR/wloc-ios"
+          cp ActivationHook/ActivationHook.dylib .
+          zip -qj ActivationHook-dylib.zip ActivationHook.dylib
+          echo "HOOK_ZIP=$CM_BUILD_DIR/wloc-ios/ActivationHook-dylib.zip" >> "$CM_ENV"
+    artifacts:
+      - $CM_BUILD_DIR/wloc-ios/ActivationHook.dylib
+      - $CM_BUILD_DIR/wloc-ios/ActivationHook-dylib.zip
+    publishing:
+      scripts:
+        - name: 发布 dylib 到 GitHub Release
+          script: |
+            set -e
+            TAG="$CM_TAG"
+            if [ -z "$TAG" ]; then TAG=$(git describe --tags --exact-match 2>/dev/null || true); fi
+            echo "tag=$TAG"
+            if [ -z "$GITHUB_TOKEN" ]; then
+              echo "无 GITHUB_TOKEN，跳过发布，从 Artifacts 下载。" >&2
+              exit 0
+            fi
+            command -v gh >/dev/null 2>&1 || brew install gh
+            ZIP="$CM_BUILD_DIR/wloc-ios/ActivationHook-dylib.zip"
+            if gh release view "$TAG" --repo "$CM_REPO_SLUG" >/dev/null 2>&1; then
+              gh release upload "$TAG" "$ZIP" --repo "$CM_REPO_SLUG" --clobber
+            else
+              gh release create "$TAG" --repo "$CM_REPO_SLUG" --title "$TAG" \
+                --notes "ActivationHook dylib for wloc 1.1.2 injection" "$ZIP"
+            fi
