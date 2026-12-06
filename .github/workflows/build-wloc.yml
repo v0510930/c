@@ -1,0 +1,99 @@
+name: Build 怪咖定位 wloc 版 IPA
+
+on:
+  push:
+    tags:
+      - 'wloc-build-*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: xcode-27
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Show Xcode
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks | grep iphoneos
+
+      - name: Install Rust + iOS targets
+        working-directory: wloc-ios
+        run: |
+          set -e
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          fi
+          . "$HOME/.cargo/env"
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          rustc --version
+
+      - name: Build Rust pairing engine (RoamPairingFFI)
+        working-directory: wloc-ios
+        run: |
+          set -e
+          . "$HOME/.cargo/env"
+          export DEVELOPER_DIR="$(xcode-select -p)"
+          # 脚本拒绝覆盖已存在的 xcframework，先移除（CI 干净检出，无预编译库）
+          rm -rf Frameworks/RoamPairingFFI.xcframework
+          zsh scripts/build-pairing-engine.sh
+          test -d Frameworks/RoamPairingFFI.xcframework
+          ls -lh Frameworks/RoamPairingFFI.xcframework
+
+      - name: Verify MFi credentials bundled
+        working-directory: wloc-ios
+        run: |
+          set -e
+          test -s RoamControl/Resources/MFi/certificate.p7b
+          test -s RoamControl/Resources/MFi/identity.pk8
+          echo "MFi credentials OK ($(wc -c < RoamControl/Resources/MFi/certificate.p7b) + $(wc -c < RoamControl/Resources/MFi/identity.pk8) bytes)"
+
+      - name: Build unsigned device IPA (standard, no tunnel extension)
+        working-directory: wloc-ios
+        run: |
+          set -e -o pipefail
+          mkdir -p build build/Payload
+          xcodebuild build \
+            -project RoamControl.xcodeproj \
+            -scheme RoamControl \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            DEVELOPMENT_TEAM="" 2>&1 | tee build/xcodebuild.log
+          APP="build/DerivedData/Build/Products/Release-iphoneos/RoamControl.app"
+          test -d "$APP" || { echo "未找到 .app" >&2; exit 1; }
+          # 标准版剔除隧道扩展，免费证书可自签
+          rm -rf "$APP/PlugIns/WlocTunnel.appex"
+          cp -R "$APP" build/Payload/
+          (cd build && zip -qry 怪咖定位_wloc_1.3.ipa Payload)
+          ls -lh build/*.ipa
+
+      - name: Publish IPA to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: 怪咖定位 wloc 版 ${{ github.ref_name }}
+          files: wloc-ios/build/怪咖定位_wloc_1.3.ipa
+          generate_release_notes: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish failure log
+        if: failure()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: 怪咖定位 wloc 版 构建失败 ${{ github.ref_name }}
+          files: wloc-ios/build/xcodebuild.log
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

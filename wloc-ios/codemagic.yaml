@@ -1,0 +1,214 @@
+# Codemagic CI —— 构建 wloc 未签名 IPA 并发布到 GitHub Release
+#
+# 前置条件：在 Codemagic 建环境变量组 `github`，加入 GITHUB_TOKEN
+#（GitHub PAT，需 repo 权限，务必勾选 Secure）。缺少该变量时发布步骤会失败，
+# 但 IPA 仍可从 Codemagic 的 Artifacts 下载。
+#
+# 触发方式：推送 tag。建议 tag 与工程版本号保持一致，例如 v1.0.2-3。
+#
+# 分发模型：未签名 IPA，终端用户用自己的证书 / SideStore 自签安装，故无需上传任何证书。
+
+workflows:
+  unsigned-ipa:
+    name: wloc Unsigned IPA
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      xcode: "27.1"                 # iOS 27 需要 Xcode 27；默认 26.4 会编译失败
+      vars:
+        XCODE_PROJECT: "RoamControl.xcodeproj"
+        XCODE_SCHEME: "RoamControl"
+      groups:
+        - github
+    triggering:
+      events:
+        - tag
+      tag_patterns:
+        - pattern: "*"
+          include: true
+    scripts:
+      - name: 打印工具链与可用 scheme（排障用）
+        script: |
+          set -e
+          xcodebuild -version
+          xcodebuild -list -project "$XCODE_PROJECT"
+
+      - name: 注入 MFi 凭据
+        script: |
+          set -e
+          mkdir -p RoamControl/Resources/MFi
+          printf '%s' "$CERT_P7B_B64" | base64 --decode > RoamControl/Resources/MFi/certificate.p7b
+          printf '%s' "$IDENTITY_PK8_B64" | base64 --decode > RoamControl/Resources/MFi/identity.pk8
+          test -s RoamControl/Resources/MFi/certificate.p7b
+          test -s RoamControl/Resources/MFi/identity.pk8
+
+      - name: 编译 Rust 配对引擎（RoamPairingFFI）
+        script: |
+          set -e
+          # 机器上没有 rustup 就装一个（官方安装脚本，走 HTTPS）；装完加载 cargo 的环境变量。
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          fi
+          [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          # 构建脚本拒绝覆盖已有的 xcframework；仓库里的是旧预编译库，先挪走（CI 工作区是干净检出，不影响仓库）
+          rm -rf Frameworks/RoamPairingFFI.xcframework
+          # 脚本默认的 Xcode 路径是 Xcode-beta，这里改用本次构建选中的 Xcode
+          export DEVELOPER_DIR="$(xcode-select -p)"
+          zsh scripts/build-pairing-engine.sh
+          test -d Frameworks/RoamPairingFFI.xcframework
+
+      - name: 构建未签名 Release 归档
+        script: |
+          set -e
+          xcodebuild clean archive \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$CM_BUILD_DIR/wloc.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            DEVELOPMENT_TEAM="" \
+            ROAMCONTROL_BUILD_TIMESTAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+      # 一次归档产出两个 IPA：
+      #   wloc-standard-<版本>.ipa   代理工具版，剔除隧道扩展，免费证书可自签
+      #   wloc-tunnel-<版本>.ipa   含隧道扩展，需付费或企业证书（Network Extension 权限）
+      # 未签名包本身不带 entitlements（上一步传了 CODE_SIGN_ENTITLEMENTS=""），
+      # 权限完全由签名方的描述文件决定，所以两个包的差别只在于有没有那个 .appex。
+      - name: 打包未签名 IPA（标准版 + 隧道版）
+        script: |
+          set -e
+          APP_PATH="$CM_BUILD_DIR/wloc.xcarchive/Products/Applications/RoamControl.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "未找到 .app：$APP_PATH" >&2
+            ls -R "$CM_BUILD_DIR/wloc.xcarchive/Products" || true
+            exit 1
+          fi
+
+          TUNNEL_APPEX="$APP_PATH/PlugIns/WlocTunnel.appex"
+          if [ ! -d "$TUNNEL_APPEX" ]; then
+            echo "未找到隧道扩展：$TUNNEL_APPEX" >&2
+            ls -R "$APP_PATH/PlugIns" || true
+            exit 1
+          fi
+
+          pack() {
+            local out="$1" strip_tunnel="$2"
+            local work="$CM_BUILD_DIR/ipa_$(basename "$out" .ipa)"
+            rm -rf "$work" && mkdir -p "$work/Payload"
+            cp -R "$APP_PATH" "$work/Payload/"
+            if [ "$strip_tunnel" = "yes" ]; then
+              rm -rf "$work/Payload/RoamControl.app/PlugIns/WlocTunnel.appex"
+            fi
+            (cd "$work" && zip -qry "$CM_BUILD_DIR/$out" Payload)
+            ls -lh "$CM_BUILD_DIR/$out"
+          }
+
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_PATH/Info.plist")
+          BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP_PATH/Info.plist")
+          VER="${VERSION}-${BUILD}"
+          echo "版本：$VER"
+
+          STD_IPA="wloc-standard-${VER}.ipa"      # 代理工具版，剔除隧道扩展，免费证书可自签
+          TUNNEL_IPA="wloc-tunnel-${VER}.ipa"   # 自带 VPN，含隧道扩展，需付费/企业证书
+          pack "$STD_IPA" yes
+          pack "$TUNNEL_IPA" no
+
+          # 文件名含版本号、每次构建都不同，写入 $CM_ENV 传给后面的发布脚本
+          echo "STD_IPA=$CM_BUILD_DIR/$STD_IPA" >> "$CM_ENV"
+          echo "TUNNEL_IPA=$CM_BUILD_DIR/$TUNNEL_IPA" >> "$CM_ENV"
+    artifacts:
+      - $CM_BUILD_DIR/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      scripts:
+        - name: 发布 IPA 到 GitHub Release
+          script: |
+            set -e
+            # 文件名含版本号，由构建脚本通过 $CM_ENV 传入；兜底用通配匹配。
+            IPA="${STD_IPA:-$(ls "$CM_BUILD_DIR"/wloc-standard-*.ipa 2>/dev/null | head -1)}"
+            TUNNEL_IPA="${TUNNEL_IPA:-$(ls "$CM_BUILD_DIR"/wloc-tunnel-*.ipa 2>/dev/null | head -1)}"
+            IPA_NAME=$(basename "$IPA")
+            TUNNEL_NAME=$(basename "$TUNNEL_IPA")
+
+            # 先判断有没有 tag，再看 token。没有 tag 说明这是一次手动重跑，
+            # 不是要发版——这种情况正常退出，别把整个构建标成失败：编译产物是好的，
+            # 从 Artifacts 下载即可。只有「由 tag 触发却发不出去」才算真失败。
+            #
+            # 手动重跑时 Codemagic 不会设置 CM_TAG，回退到当前提交对应的 tag。
+            TAG="$CM_TAG"
+            if [ -z "$TAG" ]; then
+              TAG=$(git describe --tags --exact-match 2>/dev/null || true)
+            fi
+            if [ -z "$TAG" ]; then
+              echo "当前提交没有对应的 tag，跳过发布。"
+              echo "IPA 可从本次构建的 Artifacts 下载。"
+              echo "要发版请推送 tag（形如 v1.0.5-9）触发构建。"
+              exit 0
+            fi
+
+            if [ -z "$GITHUB_TOKEN" ]; then
+              echo "构建由 tag $TAG 触发，但未找到 GITHUB_TOKEN，无法发布。" >&2
+              echo "请在 Codemagic 的 github 环境变量组里配置它。" >&2
+              exit 1
+            fi
+
+            echo "发布版本：$TAG"
+
+            # Codemagic 的镜像通常预装 GitHub CLI，缺失时兜底安装。
+            command -v gh >/dev/null 2>&1 || brew install gh
+
+            SHA256=$(shasum -a 256 "$IPA" | awk '{print $1}')
+            TUNNEL_SHA256=$(shasum -a 256 "$TUNNEL_IPA" | awk '{print $1}')
+
+            NOTES=$(cat <<EOF
+            未签名 IPA，请用自己的 Apple 账号通过 SideStore / AltStore 自签后安装。
+
+            **要求 iOS 27 或更高**，并需开启开发者模式。
+
+            ### 该下载哪个
+
+            **\`$IPA_NAME\`（标准版 / 代理工具）** —— 绝大多数人用这个。
+            隧道由 LocalDevVPN 或 ClashMi（\`tun.loopback-address\` 设为 10.7.0.1）提供。
+
+            **\`$TUNNEL_NAME\`（隧道版 / 自带 VPN）** —— 内置本机隧道，不需要另装 LocalDevVPN。
+            它带一个 Network Extension 扩展，**需要付费或企业开发者证书签名**；
+            用免费 Apple ID 自签会失败，请下载标准版。
+
+            ### ⚠️ 使用前请先断开其他 VPN / 代理
+
+            iOS 同时只允许一条 VPN 生效。Surge、ClashMi、Shadowrocket 一类在连接状态时，
+            隧道抢不到槽位；即使隧道起来了，去隧道地址的连接也会被代理接走，
+            表现为配对握手失败而不是隧道错误。
+
+            **两个版本都一样**，LocalDevVPN 同样抢不过。应用之间管不了对方的 VPN，
+            只能你手动断开，用完 wloc 再把代理开回来。
+
+            安装与使用说明见 [README](https://github.com/$CM_REPO_SLUG#readme)，
+            本次变更见 [CHANGELOG](https://github.com/$CM_REPO_SLUG/blob/main/CHANGELOG.md)。
+
+            \`\`\`
+            $IPA_NAME
+            SHA-256  $SHA256
+
+            $TUNNEL_NAME
+            SHA-256  $TUNNEL_SHA256
+            \`\`\`
+            EOF
+            )
+
+            # 重跑同一个 tag 时 Release 已存在，此时改为覆盖上传附件。
+            if gh release view "$TAG" --repo "$CM_REPO_SLUG" >/dev/null 2>&1; then
+              echo "Release $TAG 已存在，覆盖上传 IPA。"
+              gh release upload "$TAG" "$IPA" "$TUNNEL_IPA" --repo "$CM_REPO_SLUG" --clobber
+            else
+              gh release create "$TAG" --repo "$CM_REPO_SLUG" \
+                --title "$TAG" \
+                --notes "$NOTES" \
+                "$IPA" "$TUNNEL_IPA"
+            fi
