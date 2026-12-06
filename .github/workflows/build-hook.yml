@@ -24,11 +24,23 @@ jobs:
 
       - name: Build arm64 iOS dylib
         working-directory: wloc-ios
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -ex
           cd ActivationHook
           chmod +x build-dylib.sh
-          ./build-dylib.sh
+          set +e
+          ./build-dylib.sh > build.log 2>&1
+          RC=$?
+          cat build.log
+          if [ $RC -ne 0 ]; then
+            echo "::error::dylib build failed, RC=$RC"
+            # 把失败日志写进 Release notes（API 可读），便于排障
+            BODY=$(cat build.log | head -c 30000)
+            gh release create "${GITHUB_REF_NAME}-fail" --repo "$GITHUB_REPOSITORY" \
+              --title "build failed - ${GITHUB_REF_NAME}" --notes "$BODY" 2>/dev/null || true
+            exit $RC
+          fi
           test -s ActivationHook.dylib
           lipo -info ActivationHook.dylib
           echo "=== linked frameworks ==="
