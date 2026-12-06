@@ -451,3 +451,17 @@
 "intent.start_coord.title" = "지정 좌표로 위치 시작";
 "intent.start_coord.desc" = "원하는 위도·경도(WGS-84 / GCJ-02 지원)로 가상 GPS를 시작합니다.";
 "Locate at (${latitude}, ${longitude})" = "좌표 (${latitude}, ${longitude})로 위치 설정";
+
+/* 远距离 / 长时间会话守护卡（v1.0.7 定制增强） */
+"guard.title" = "장거리 · 장시간 가드";
+"guard.elapsed" = "가드 경과 %@";
+"guard.state.confirmed" = "위치 반영 확인됨";
+"guard.state.pending" = "시스템 위치 반영 대기 중";
+"guard.state.refresh" = "'원터치 위치 서비스 새로고침'을 시도하세요";
+"guard.foreground.notice" = "포그라운드 복귀: 위치가 유지되는지 확인하고 필요 시 새로고침";
+"guard.foreground.dismiss" = "확인";
+"guard.check.hint" = "비행기 모드 유지(Wi-Fi/셀룰라 끔), 위치 튕김 확인. 약 %@ 분 후 재확인";
+"guard.button.refresh" = "위치 서비스 새로고침";
+"guard.button.rules" = "위치 튕김 방지 규칙";
+"guard.button.stop" = "중지하고 실제 위치 복원";
+"guard.autoresume" = "다음 실행 시 중단된 세션 자동 재개";

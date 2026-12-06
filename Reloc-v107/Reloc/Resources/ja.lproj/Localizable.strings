@@ -451,3 +451,17 @@
 "intent.start_coord.title" = "座標を指定して位置を開始";
 "intent.start_coord.desc" = "指定した緯度・経度（WGS-84 / GCJ-02 対応）で仮想 GPS を開始します。";
 "Locate at (${latitude}, ${longitude})" = "座標 (${latitude}, ${longitude}) に位置を設定";
+
+/* 远距离 / 长时间会话守护卡（v1.0.7 定制增强） */
+"guard.title" = "遠距離・長時間ガード";
+"guard.elapsed" = "ガード経過 %@";
+"guard.state.confirmed" = "位置の反映を確認";
+"guard.state.pending" = "システムの位置反映を待機中";
+"guard.state.refresh" = "「ワンタップ位置情報サービス更新」をお試しください";
+"guard.foreground.notice" = "フォアグラウンド復帰：位置が維持されているか確認し、必要なら更新";
+"guard.foreground.dismiss" = "OK";
+"guard.check.hint" = "機内モードを維持（Wi-Fi/セルラーオフ）し、位置の戻りを確認。約 %@ 分後に再確認";
+"guard.button.refresh" = "位置情報を更新";
+"guard.button.rules" = "位置戻り防止ルール";
+"guard.button.stop" = "停止して実際の位置に戻す";
+"guard.autoresume" = "次回起動時に中断セッションを自動再開";

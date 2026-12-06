@@ -451,3 +451,17 @@
 "intent.start_coord.title" = "بدء الموقع عند الإحداثيات";
 "intent.start_coord.desc" = "حقن GPS افتراضي عند خط عرض وطول مخصصين (يدعم WGS-84 وGCJ-02)، مثالي لاختصارات وأتمتة NFC.";
 "Locate at (${latitude}, ${longitude})" = "تحديد الموقع عند (${latitude}, ${longitude})";
+
+/* 远距离 / 长时间会话守护卡（v1.0.7 定制增强） */
+"guard.title" = "حارس المسافات الطويلة";
+"guard.elapsed" = "مدة الحراسة %@";
+"guard.state.confirmed" = "تم تأكيد الموقع";
+"guard.state.pending" = "بانتظار اعتماد النظام للموقع";
+"guard.state.refresh" = "جرّب تحديث خدمات الموقع بلمسة واحدة";
+"guard.foreground.notice" = "العودة إلى الواجهة: تأكد من استمرار الموقع وحدّثه عند الحاجة";
+"guard.foreground.dismiss" = "حسنًا";
+"guard.check.hint" = "أبقِ وضع الطيران مفعلًا (أوقف Wi-Fi والخلوي) وتحقق من عدم عودة الموقع؛ إعادة الفحص بعد ~%@ دقيقة";
+"guard.button.refresh" = "تحديث خدمات الموقع";
+"guard.button.rules" = "قواعد منع عودة الموقع";
+"guard.button.stop" = "إيقاف واستعادة الموقع الحقيقي";
+"guard.autoresume" = "استئناف الجلسة المتقطعة تلقائيًا عند الفتح التالي";

@@ -451,3 +451,17 @@
 "intent.start_coord.title" = "Start Location at Coordinates";
 "intent.start_coord.desc" = "Inject virtual GPS at custom latitude and longitude (supports WGS-84 and GCJ-02), ideal for Shortcuts and NFC automations.";
 "Locate at (${latitude}, ${longitude})" = "Locate at (${latitude}, ${longitude})";
+
+/* 远距离 / 长时间会话守护卡（v1.0.7 定制增强） */
+"guard.title" = "Long-distance guard";
+"guard.elapsed" = "Guarding %@";
+"guard.state.confirmed" = "Location confirmed";
+"guard.state.pending" = "Waiting for system to accept location";
+"guard.state.refresh" = "Try one-tap Location Services refresh";
+"guard.foreground.notice" = "Back to foreground: confirm location still holds, refresh if needed";
+"guard.foreground.dismiss" = "OK";
+"guard.check.hint" = "Keep Airplane Mode on (Wi-Fi/cellular off) and check for snapback; recheck in ~%@ min";
+"guard.button.refresh" = "Refresh Location Services";
+"guard.button.rules" = "Anti-snapback rules";
+"guard.button.stop" = "Stop & restore real location";
+"guard.autoresume" = "Auto-resume interrupted session on next launch";

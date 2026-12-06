@@ -217,6 +217,10 @@ struct MapPickerView: View {
 
                         airplaneModeHintBanner
 
+                        DistantSessionGuardCard(viewModel: viewModel) {
+                            activeSheet = .proxyRules
+                        }
+
                         if let interrupted = viewModel.interruptedSession, !viewModel.snapshot.isRunning {
                             interruptedRecoveryBanner(interrupted)
                         }

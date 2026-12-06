@@ -451,3 +451,17 @@
 "intent.start_coord.title" = "指定坐标定位";
 "intent.start_coord.desc" = "按自定义经纬度（支持 WGS-84 与 GCJ-02）启动虚拟外设定位，适合自动化与 NFC 联动。";
 "Locate at (${latitude}, ${longitude})" = "定位到坐标 (${latitude}, ${longitude})";
+
+/* 远距离 / 长时间会话守护卡（v1.0.7 定制增强） */
+"guard.title" = "远距离 · 长时间守护";
+"guard.elapsed" = "守护计时 %@";
+"guard.state.confirmed" = "位置已确认生效";
+"guard.state.pending" = "正在等待系统确认位置";
+"guard.state.refresh" = "建议点「一键刷新定位服务」";
+"guard.foreground.notice" = "回到前台：请确认位置仍生效，必要时点一键刷新";
+"guard.foreground.dismiss" = "知道了";
+"guard.check.hint" = "保持飞行模式（关 Wi-Fi 与蜂窝）并确认位置未回弹；约 %@ 分钟后复查";
+"guard.button.refresh" = "一键刷新定位服务";
+"guard.button.rules" = "防回弹规则";
+"guard.button.stop" = "停止并恢复真实位置";
+"guard.autoresume" = "下次打开时自动恢复中断的定位";

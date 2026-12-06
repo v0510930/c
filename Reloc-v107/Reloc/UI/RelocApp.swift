@@ -65,6 +65,14 @@ struct ContentView: View {
         .relocOnChange(of: scenePhase) { phase in
             if phase == .active {
                 viewModel.processPendingInboxFiles()
+                // 远距离 / 长时间守护：用户显式开启「自动恢复中断会话」时，
+                // 回到前台且存在中断记录、当前未在运行，则复用上游既有恢复入口续跑。
+                // 默认关闭；不改任何会话/注入逻辑，仅调用公开 API。
+                if UserDefaults.standard.bool(forKey: "reloc.autoResumeInterruptedSession"),
+                   viewModel.interruptedSession != nil,
+                   !viewModel.snapshot.isRunning {
+                    viewModel.resumeInterruptedSession()
+                }
             }
         }
         .alert(L10n.tr("common.alert.title"), isPresented: Binding(
