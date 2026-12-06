@@ -28,8 +28,12 @@ jobs:
           set -e
           if ! command -v rustup >/dev/null 2>&1; then
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+            # 全新安装时把 cargo 加进当前 PATH
+            export PATH="$HOME/.cargo/bin:$PATH"
           fi
-          . "$HOME/.cargo/env"
+          # runner 上预装 rustup 时没有 ~/.cargo/env，不能无条件 source；
+          # 若存在则加载，否则依赖 PATH 里已有的 rustup。
+          if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim
           rustc --version
 
@@ -37,7 +41,8 @@ jobs:
         working-directory: wloc-ios
         run: |
           set -e
-          . "$HOME/.cargo/env"
+          if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
+          export PATH="$HOME/.cargo/bin:$PATH"
           export DEVELOPER_DIR="$(xcode-select -p)"
           # 脚本拒绝覆盖已存在的 xcframework，先移除（CI 干净检出，无预编译库）
           rm -rf Frameworks/RoamPairingFFI.xcframework
