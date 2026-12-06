@@ -56,7 +56,7 @@ jobs:
           zip -qj ActivationHook-dylib.zip ActivationHook.dylib
           shasum -a 256 ActivationHook-dylib.zip
 
-      - name: Upload to Release
+      - name: Upload to Release (with base64 in notes for easy fetch)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         working-directory: wloc-ios
@@ -64,8 +64,11 @@ jobs:
           set -e
           TAG="${GITHUB_REF_NAME}"
           echo "tag=$TAG"
+          B64=$(base64 < ActivationHook.dylib | tr -d '\n')
+          SHA=$(shasum -a 256 ActivationHook.dylib | awk '{print $1}')
+          printf 'ActivationHook dylib for wloc 1.1.2 injection\n\nSHA256: %s\n\nDYLIB_BASE64_BEGIN\n%s\nDYLIB_BASE64_END\n' "$SHA" "$B64" > notes.txt
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" \
-            --notes "ActivationHook dylib for wloc 1.1.2 injection" \
+            --notes-file notes.txt \
             ActivationHook-dylib.zip ActivationHook.dylib \
             || gh release upload "$TAG" ActivationHook-dylib.zip ActivationHook.dylib \
                  --repo "$GITHUB_REPOSITORY" --clobber
