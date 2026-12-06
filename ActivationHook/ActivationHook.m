@@ -107,7 +107,7 @@ static NSData *AHBase32Decode(NSString *s) {
 
 static NSData *AHMac(NSString *message) {
     unsigned char mac[CC_SHA256_DIGEST_LENGTH];
-    CCHmac(kCCHmacAlgorithmCCHmacSHA256, kSecret, sizeof(kSecret),
+    CCHmac(kCCHmacAlgSHA256, kSecret, sizeof(kSecret),
            [message UTF8String], strlen([message UTF8String]), mac);
     return [NSData dataWithBytes:mac length:CC_SHA256_DIGEST_LENGTH];
 }
