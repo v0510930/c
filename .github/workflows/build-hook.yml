@@ -1,0 +1,67 @@
+name: Build ActivationHook dylib (for wloc 1.1.2 injection)
+
+on:
+  push:
+    tags:
+      - 'hook-build-*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: xcode-27
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Show Xcode
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Build arm64 iOS dylib
+        working-directory: wloc-ios
+        run: |
+          set -e
+          cd ActivationHook
+          chmod +x build-dylib.sh
+          ./build-dylib.sh
+          test -s ActivationHook.dylib
+          lipo -info ActivationHook.dylib
+          echo "=== linked frameworks ==="
+          otool -L ActivationHook.dylib | head -20
+          echo "=== symbols sanity ==="
+          nm -gU ActivationHook.dylib | head -10 || true
+
+      - name: Package dylib
+        working-directory: wloc-ios
+        run: |
+          set -e
+          cp ActivationHook/ActivationHook.dylib .
+          zip -qj ActivationHook-dylib.zip ActivationHook.dylib
+          shasum -a 256 ActivationHook-dylib.zip
+
+      - name: Upload to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        working-directory: wloc-ios
+        run: |
+          set -e
+          TAG="${GITHUB_REF_NAME}"
+          echo "tag=$TAG"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" \
+            --notes "ActivationHook dylib for wloc 1.1.2 injection" \
+            ActivationHook-dylib.zip ActivationHook.dylib \
+            || gh release upload "$TAG" ActivationHook-dylib.zip ActivationHook.dylib \
+                 --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: activation-hook-dylib
+          path: |
+            wloc-ios/ActivationHook.dylib
+            wloc-ios/ActivationHook-dylib.zip
