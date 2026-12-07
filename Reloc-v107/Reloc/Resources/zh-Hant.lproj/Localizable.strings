@@ -458,10 +458,18 @@
 "guard.state.confirmed" = "位置已確認生效";
 "guard.state.pending" = "正在等待系統確認位置";
 "guard.state.refresh" = "建議點「一鍵刷新定位服務」";
-"guard.foreground.notice" = "回到前景：請確認位置仍生效，必要時點一鍵刷新";
+"guard.foreground.notice" = "回到前景：背景守護仍在運行，掉線會自動重連";
 "guard.foreground.dismiss" = "知道了";
 "guard.check.hint" = "保持飛行模式（關 Wi-Fi 與行動網路）並確認位置未回彈；約 %@ 分鐘後複查";
 "guard.button.refresh" = "一鍵刷新定位服務";
 "guard.button.rules" = "防回彈規則";
 "guard.button.stop" = "停止並回復真實位置";
-"guard.autoresume" = "下次開啟時自動恢復中斷的定位";
+"guard.autoresume" = "會話異常中斷時自動續跑（背景也生效）";
+
+/* v2: 后台自动恢复协调器状态文案 */
+"guard.state.autoRecovering" = "背景自動重連中 · 無需手動";
+"guard.state.needManual" = "自動恢復未生效 · 請手動刷新定位服務";
+"guard.auto.count" = "已自動重連 %@ 次 · 自動續跑 %@ 次";
+"guard.auto.toggle" = "背景自動恢復（掉線自動重連）";
+"guard.manual.hint" = "已連續自動重連多次仍未生效：系統定位服務快取被鎖死，需你手動關開一次「定位服務」（點上方一鍵刷新）。這是 iOS 限制，App 無法代做。";
+"guard.airplane.hint" = "遠距離請保持飛行模式（關 Wi-Fi 與行動網路），否則系統會回彈到真實位置";

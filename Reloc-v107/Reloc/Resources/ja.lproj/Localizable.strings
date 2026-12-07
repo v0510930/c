@@ -458,10 +458,18 @@
 "guard.state.confirmed" = "位置の反映を確認";
 "guard.state.pending" = "システムの位置反映を待機中";
 "guard.state.refresh" = "「ワンタップ位置情報サービス更新」をお試しください";
-"guard.foreground.notice" = "フォアグラウンド復帰：位置が維持されているか確認し、必要なら更新";
+"guard.foreground.notice" = "フォアグラウンド復帰：バックグラウンド監視は継続中、切断時は自動再接続";
 "guard.foreground.dismiss" = "OK";
 "guard.check.hint" = "機内モードを維持（Wi-Fi/セルラーオフ）し、位置の戻りを確認。約 %@ 分後に再確認";
 "guard.button.refresh" = "位置情報を更新";
 "guard.button.rules" = "位置戻り防止ルール";
 "guard.button.stop" = "停止して実際の位置に戻す";
-"guard.autoresume" = "次回起動時に中断セッションを自動再開";
+"guard.autoresume" = "セッション異常中断時に自動再開（バックグラウンドでも有効）";
+
+/* v2: 后台自动恢复协调器状态文案 */
+"guard.state.autoRecovering" = "バックグラウンドで自動再接続中（操作不要）";
+"guard.state.needManual" = "自動復旧が効かない · 位置情報サービスを手動更新";
+"guard.auto.count" = "自動再接続 %@ 回 · 自動再開 %@ 回";
+"guard.auto.toggle" = "バックグラウンド自動復旧（切断時に自動再接続）";
+"guard.manual.hint" = "自動再接続を複数回試しても反映されません。システムの位置情報サービスキャッシュが固まっています。上部の更新から「位置情報サービス」を一度オフ→オンしてください。iOS の制限で App では代行できません。";
+"guard.airplane.hint" = "遠距離では機内モードを維持（Wi-Fi/セルラーオフ）してください。否則系統が実際の位置に戻ります";

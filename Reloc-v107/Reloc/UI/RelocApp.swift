@@ -61,6 +61,9 @@ struct ContentView: View {
         }
         .onAppear {
             viewModel.processPendingInboxFiles()
+            // 后台自动恢复协调器：App 启动即挂载到单例 ViewModel，锁屏/后台也持续运行。
+            // 只读公开状态、只调用公开 API，不改注入判定与会话生命周期。
+            DistantSessionAutoRecovery.shared.attach(viewModel)
         }
         .relocOnChange(of: scenePhase) { phase in
             if phase == .active {
