@@ -458,18 +458,17 @@
 "guard.state.confirmed" = "위치 반영 확인됨";
 "guard.state.pending" = "시스템 위치 반영 대기 중";
 "guard.state.refresh" = "'원터치 위치 서비스 새로고침'을 시도하세요";
-"guard.foreground.notice" = "포그라운드 복귀: 백그라운드 가드가 계속 실행 중이며 끊기면 자동 재연결";
+"guard.foreground.notice" = "포그라운드 복귀: 가드는 계속 실행 중 (이 버전은 자동 재연결 없음 · 끊기면 수동 새로고침)";
 "guard.foreground.dismiss" = "확인";
 "guard.check.hint" = "비행기 모드 유지(Wi-Fi/셀룰라 끔), 위치 튕김 확인. 약 %@ 분 후 재확인";
 "guard.button.refresh" = "위치 서비스 새로고침";
 "guard.button.rules" = "위치 튕김 방지 규칙";
 "guard.button.stop" = "중지하고 실제 위치 복원";
-"guard.autoresume" = "세션 비정상 중단 시 자동 재개 (백그라운드에서도 동작)";
 
 /* v2: 后台自动恢复协调器状态文案 */
-"guard.state.autoRecovering" = "백그라운드 자동 재연결 중 · 조작 불필요";
-"guard.state.needManual" = "자동 복구 실패 · 위치 서비스를 수동으로 새로고침";
-"guard.auto.count" = "자동 재연결 %@회 · 자동 재개 %@회";
-"guard.auto.toggle" = "백그라운드 자동 복구 (끊기면 자동 재연결)";
-"guard.manual.hint" = "자동 재연결을 여러 번 시도해도 반영되지 않았습니다. 시스템 위치 서비스 캐시가 잠겼습니다. 위 새로고침에서 '위치 서비스'를 한 번 껐다 켜 주세요. iOS 제한으로 앱이 대신할 수 없습니다.";
+"guard.state.autoRecovering" = "가드 모니터링 중 (자동 동작 없음)";
+"guard.state.needManual" = "위치 끊김 · 위치 서비스를 수동으로 새로고침";
+"guard.manual.hint" = "위치가 끊겼습니다. 위의 '위치 서비스 새로고침'을 누르고 비행기 모드(Wi-Fi 및 셀룰러 끔)가 유지되는지 확인하세요. 그래도 안 되면 시스템 '위치 서비스'를 한 번 껐다 켜 주세요. iOS 제한으로 앱이 대신할 수 없습니다.";
+"guard.loss.count" = "끊김 %@회 감지";
+"guard.noauto.hint" = "이 버전은 자동 재연결하지 않습니다. 끊기면 위 버튼으로 직접 처리하세요.";
 "guard.airplane.hint" = "장거리에서는 비행기 모드를 유지하세요(Wi-Fi/셀룰라 끔). 그렇지 않으면 실제 위치로 튕깁니다";

@@ -458,18 +458,17 @@
 "guard.state.confirmed" = "位置已确认生效";
 "guard.state.pending" = "正在等待系统确认位置";
 "guard.state.refresh" = "建议点「一键刷新定位服务」";
-"guard.foreground.notice" = "回到前台：后台守护仍在运行，掉线会自动重连";
+"guard.foreground.notice" = "回到前台：守护仍在运行（本版不自动重连，掉线后请手动刷新）";
 "guard.foreground.dismiss" = "知道了";
 "guard.check.hint" = "保持飞行模式（关 Wi-Fi 与蜂窝）并确认位置未回弹；约 %@ 分钟后复查";
 "guard.button.refresh" = "一键刷新定位服务";
 "guard.button.rules" = "防回弹规则";
 "guard.button.stop" = "停止并恢复真实位置";
-"guard.autoresume" = "会话异常中断时自动续跑（后台也生效）";
 
 /* v2: 后台自动恢复协调器状态文案 */
-"guard.state.autoRecovering" = "后台自动重连中 · 无需手动";
-"guard.state.needManual" = "自动恢复未生效 · 请手动刷新定位服务";
-"guard.auto.count" = "已自动重连 %@ 次 · 自动续跑 %@ 次";
-"guard.auto.toggle" = "后台自动恢复（掉线自动重连）";
-"guard.manual.hint" = "已连续自动重连多次仍未生效：系统定位服务缓存被锁死，需你手动关开一次「定位服务」（点上方一键刷新）。这是 iOS 限制，App 无法代做。";
+"guard.state.autoRecovering" = "守护监视中（不自动操作）";
+"guard.state.needManual" = "位置已掉线 · 请手动刷新定位服务";
+"guard.manual.hint" = "位置已掉线：点上方「一键刷新定位服务」，并确认飞行模式（关 Wi-Fi 与蜂窝）仍在。若仍无效，请手动关开一次系统「定位服务」——这是 iOS 限制，App 无法代做。";
+"guard.loss.count" = "已检测到掉线 %@ 次";
+"guard.noauto.hint" = "本版不自动重连：掉线后需你手动点上方按钮处理。";
 "guard.airplane.hint" = "远距离请保持飞行模式（关 Wi-Fi 与蜂窝），否则系统会回弹到真实位置";

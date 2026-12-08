@@ -458,18 +458,17 @@
 "guard.state.confirmed" = "Location confirmed";
 "guard.state.pending" = "Waiting for system to accept location";
 "guard.state.refresh" = "Try one-tap Location Services refresh";
-"guard.foreground.notice" = "Back to foreground: background guard is still running and will auto-reconnect on drop";
+"guard.foreground.notice" = "Back to foreground: guard is still running (no auto-reconnect in this build — refresh manually if dropped)";
 "guard.foreground.dismiss" = "OK";
 "guard.check.hint" = "Keep Airplane Mode on (Wi-Fi/cellular off) and check for snapback; recheck in ~%@ min";
 "guard.button.refresh" = "Refresh Location Services";
 "guard.button.rules" = "Anti-snapback rules";
 "guard.button.stop" = "Stop & restore real location";
-"guard.autoresume" = "Auto-resume interrupted session (works in background too)";
 
 /* v2: 后台自动恢复协调器状态文案 */
-"guard.state.autoRecovering" = "Auto-reconnecting in background — no tap needed";
-"guard.state.needManual" = "Auto-recovery failed · refresh Location Services manually";
-"guard.auto.count" = "Auto-reconnected %@× · auto-resumed %@×";
-"guard.auto.toggle" = "Background auto-recovery (reconnect on drop)";
-"guard.manual.hint" = "Several auto-reconnects did not take: the system Location Services cache is stuck. Toggle Location Services off/on once (tap Refresh above). iOS does not allow apps to do this.";
+"guard.state.autoRecovering" = "Guard monitoring (no automatic actions)";
+"guard.state.needManual" = "Location dropped · refresh Location Services manually";
+"guard.manual.hint" = "Location dropped: tap Refresh Location Services above and make sure Airplane Mode (Wi-Fi and cellular off) is still on. If it still fails, toggle system Location Services off/on once — iOS does not allow apps to do this.";
+"guard.loss.count" = "Detected %@ drop(s)";
+"guard.noauto.hint" = "This build does not auto-reconnect: after a drop, use the button above yourself.";
 "guard.airplane.hint" = "For long-distance, keep Airplane Mode on (Wi-Fi/cellular off) or the system snaps back to the real location";
