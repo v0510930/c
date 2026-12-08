@@ -100,14 +100,23 @@ final class AppModel {
         BackgroundKeepAlive.shared.isEnabled = keepsAliveInBackground
 
         // 从 bundle 加载 MFi 凭证（Codemagic 构建时注入）；失败原因记下来，供诊断报告使用
-        do {
-            let credentials = try MFiCredentialLoader.load()
-            deviceSession.mfiSigner = try RLMFiSigner(
-                certificateData: credentials.certData,
-                privateKeyData: credentials.keyData
-            )
-        } catch {
-            mfiLoadError = error.localizedDescription
+        if Self.forceTunnelPath {
+            // 定制构建：强制走「配对记录 + 10.7.0.1 回环隧道 + DVT 系统级位置模拟」链路。
+            // 不加载 MFi 凭证 → virtualPathAvailable == false → AppModel 回落 startLocationSession()。
+            // 动机：iAP2 虚拟外设会被 locationd 当作外部 GPS 源与内部 GNSS/Wi-Fi/蜂窝融合，
+            // 远距离长时间必然被真实源抢回，只能靠飞行模式 + 反复重连维持。
+            // DVT 是系统级模拟，不参与融合竞争，因此不需要保持飞行模式、也不需要自动重连。
+            mfiLoadError = "定制版：已禁用 MFi 虚拟外设，强制使用配对/DVT 隧道链路"
+        } else {
+            do {
+                let credentials = try MFiCredentialLoader.load()
+                deviceSession.mfiSigner = try RLMFiSigner(
+                    certificateData: credentials.certData,
+                    privateKeyData: credentials.keyData
+                )
+            } catch {
+                mfiLoadError = error.localizedDescription
+            }
         }
 
         deviceSession.onPhaseChange = { [weak self] phase in
@@ -353,6 +362,10 @@ final class AppModel {
     func cancelOnDevicePairing() {
         onDevicePairing.cancel()
     }
+
+    /// 定制开关：true = 不加载 MFi 凭证，强制走「配对 + 10.7.0.1 回环隧道 / DVT」链路。
+    /// 需要恢复 iAP2 虚拟外设时把它改为 false 即可。
+    static let forceTunnelPath = true
 
     /// MFi 凭证加载失败的原因，nil 表示已加载；只用于诊断报告。
     private(set) var mfiLoadError: String?
