@@ -9,7 +9,14 @@
 //   3) Keychain 查询加 kSecAttrService，避免跨 App 误读「已激活」记录
 //   4) +load 与 constructor 双保险（dispatch_once 防重复）
 //
+//  v3 修复「设备码每次变 / 30天5天失效」（与限期版 v1.0.7 修复版同步）：
+//   5) 设备码种子改为多级稳定：Keychain(seed.v2) > 迁移旧 uuid > IDFV > 随机兜底，
+//      解决随机 UUID 条目丢失导致设备码漂移
+//   6) 授权记录改为 "到期日|签发设备码"，有效性只看到期日、不再强比较设备码，
+//      设备码漂移不再让已激活授权静默失效；旧 v4/v3 记录自动迁移到 v5
+//
 //  只加一层 UI 遮挡门禁，不修改 wloc 的定位/配对/隧道任何逻辑。
+//  设备码派生算法（SHA256 -> Base32 前15字节 -> 分组）与密钥完全不变，
 //  算法与 keygen.py / KeygenEngine.swift / ActivationManager.swift 完全一致。
 //
 #import <Foundation/Foundation.h>
@@ -25,10 +32,12 @@ static const unsigned char kSecret[32] = {
     242, 69, 248, 169, 96, 183, 99, 119, 100, 52, 230, 200, 163, 206, 157, 183,
     100, 110, 143, 254, 155, 242, 196, 63, 143, 212, 91, 125, 9, 185, 254, 143
 };
-static NSString *const kService   = @"dev.reloc.activation.hook";
-static NSString *const kUUIDKey   = @"dev.reloc.device.uuid";
-static NSString *const kRecordKey = @"dev.reloc.activation.v4";
-static NSString *const kLegacyKey = @"dev.reloc.activation.v3";
+static NSString *const kService    = @"dev.reloc.activation.hook";
+static NSString *const kSeedKey    = @"dev.reloc.device.seed.v2";   // v3 新增：稳定种子
+static NSString *const kUUIDKey    = @"dev.reloc.device.uuid";      // 旧版随机 UUID（迁移用）
+static NSString *const kRecordKey  = @"dev.reloc.activation.v5";    // v3 新增：到期日|签发设备码
+static NSString *const kRecordV4   = @"dev.reloc.activation.v4";    // 旧版：设备码|到期日
+static NSString *const kLegacyKey  = @"dev.reloc.activation.v3";
 
 #pragma mark - Keychain（加 service 隔离，避免读到其他 App 的激活记录）
 
@@ -57,6 +66,7 @@ static BOOL AHKeychainSave(NSString *value, NSString *key) {
     };
     NSMutableDictionary *add = [base mutableCopy];
     add[(__bridge id)kSecValueData] = data;
+    add[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleAfterFirstUnlock;
     OSStatus st = SecItemAdd((__bridge CFDictionaryRef)add, NULL);
     if (st == errSecDuplicateItem) {
         st = SecItemUpdate((__bridge CFDictionaryRef)base,
@@ -125,12 +135,28 @@ static NSData *AHMac(NSString *message) {
 
 #pragma mark - 设备码
 
+// v3：稳定种子，按可靠性从高到低取值。
+// 关键：种子本身要稳定，否则设备码（SHA256(种子)）跟着漂移，旧授权就失配。
 static NSString *AHStableUUID(void) {
-    NSString *saved = AHKeychainRead(kUUIDKey);
+    // 1) 新版 Keychain（service 隔离 + AfterFirstUnlock，跨重装/重签保留）
+    NSString *saved = AHKeychainRead(kSeedKey);
     if (saved.length > 0) return saved;
-    NSString *fresh = [NSUUID UUID].UUIDString;
-    AHKeychainSave(fresh, kUUIDKey);
-    return fresh;
+    // 2) 迁移旧版随机 UUID 条目：保住已激活用户原来的设备码
+    NSString *old = AHKeychainRead(kUUIDKey);
+    if (old.length > 0) {
+        AHKeychainSave(old, kSeedKey);
+        return old;
+    }
+    // 3) identifierForVendor：同设备 + 同签名身份稳定，删除重装不变
+    NSString *seed = nil;
+    if ([UIDevice class]) {
+        NSUUID *vendor = [[UIDevice currentDevice] identifierForVendor];
+        if (vendor.UUIDString.length > 0) seed = [@"I" stringByAppendingString:vendor.UUIDString];
+    }
+    // 4) 极端兜底：随机 UUID（仅在系统不提供 IDFV 时使用）
+    if (seed.length == 0) seed = [@"R" stringByAppendingString:[NSUUID UUID].UUIDString];
+    AHKeychainSave(seed, kSeedKey);
+    return seed;
 }
 
 static NSString *AHDeviceCode(void) {
@@ -186,14 +212,44 @@ static int AHParseTimed(NSString *code, NSString *device) {
 
 #pragma mark - 授权状态
 
+// v3：授权记录解耦。
+// 新格式 v5: "到期日|签发设备码" —— 有效性只看到期日，不再强比较当前设备码；
+// 设备码漂移时旧授权继续有效（旧版正是因 parts[0]!=device 而静默失效）。
+// 同时兼容迁移旧 v4("设备码|到期日") 与 v3(UserDefaults 永久授权)。
 static BOOL AHIsActivated(void) {
-    NSString *device = AHDeviceCode();
+    NSString *token = nil;
+
     NSString *raw = AHKeychainRead(kRecordKey);
-    if (raw.length == 0) return NO;
-    NSArray *parts = [raw componentsSeparatedByString:@"|"];
-    if (parts.count != 2 || ![parts[0] isEqualToString:device]) return NO;
-    NSString *token = parts[1];
+    if (raw.length > 0) {
+        NSArray *parts = [raw componentsSeparatedByString:@"|"];
+        if (parts.count == 2) {
+            token = parts[0];              // 新格式：第一段是到期日
+        } else {
+            token = raw;                   // 容错：单段当到期日
+        }
+    } else {
+        // 迁移旧 v4：设备码|到期日 -> 取第二段
+        NSString *old = AHKeychainRead(kRecordV4);
+        if (old.length > 0) {
+            NSArray *op = [old componentsSeparatedByString:@"|"];
+            if (op.count == 2) {
+                token = op[1];
+                AHKeychainSave([NSString stringWithFormat:@"%@|%@", token, op[0]], kRecordKey);
+            }
+        }
+        // 迁移旧 v3：永久授权（存的是设备码字符串）
+        if (token.length == 0) {
+            NSString *legacy = [[NSUserDefaults standardUserDefaults] stringForKey:kLegacyKey];
+            if (legacy.length > 0) {
+                token = @"PERMANENT";
+                AHKeychainSave([NSString stringWithFormat:@"PERMANENT|%@", legacy], kRecordKey);
+            }
+        }
+    }
+
+    if (token.length == 0) return NO;
     if ([token isEqualToString:@"PERMANENT"]) return YES;
+
     int day = [token intValue];
     if (day == 0) return NO;
     NSDateFormatter *f = [[NSDateFormatter alloc] init];
@@ -222,11 +278,12 @@ static BOOL AHActivate(NSString *input) {
 
     int day = AHParseTimed(code, device);
     if (day > 0) {
-        AHKeychainSave([NSString stringWithFormat:@"%@|%d", device, day], kRecordKey);
+        // v3 新格式：到期日在前，签发设备码在后（仅记录，不参与有效性判定）
+        AHKeychainSave([NSString stringWithFormat:@"%d|%@", day, device], kRecordKey);
         return YES;
     }
     if (AHVerifyPermanent(code, device)) {
-        AHKeychainSave([NSString stringWithFormat:@"%@|PERMANENT", device], kRecordKey);
+        AHKeychainSave([NSString stringWithFormat:@"PERMANENT|%@", device], kRecordKey);
         return YES;
     }
     return NO;
