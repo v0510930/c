@@ -1,15 +1,24 @@
 import Foundation
 import Security
+import UIKit
 
 /// 设备身份：生成与本机绑定、卸载重装也不会变的设备码。
-/// 设备码是注册机的输入；App 端只内置公钥，不内置私钥。
+/// 设备码是注册机的输入；App 端只内置密钥，不内置私钥。
+///
+/// v2 修复（针对"每次安装设备码都会变"）：
+/// - 旧版用随机 UUID 当种子，Keychain 条目一旦丢失就重新生成 -> 设备码漂移。
+/// - 新版种子优先级：Keychain(带 service 隔离) > 旧版无 service 条目迁移
+///   > identifierForVendor(同设备同签名身份稳定) > 随机兜底。
+/// - 设备码的派生算法（SHA256 -> Base32 前 15 字节 -> 分组）完全不变，
+///   保证注册机签发的激活码继续有效。
 enum DeviceIdentity {
-    private static let uuidKey = "dev.reloc.device.uuid"
+    private static let seedKey = "dev.reloc.device.seed.v2"
+    private static let legacyUUIDKey = "dev.reloc.device.uuid"
 
     /// 设备码，形如 RLC-ABCD-EFGH-IJKL-MNOP
     static func code() -> String {
-        let uuid = stableUUID()
-        let digest = SimpleCrypto.sha256(Array(uuid.utf8))
+        let seed = stableSeed()
+        let digest = SimpleCrypto.sha256(Array(seed.utf8))
         let raw = Base32.encode(Data(digest.prefix(15))) // 15 bytes -> 24 chars
         var parts: [String] = []
         var index = raw.startIndex
@@ -26,13 +35,27 @@ enum DeviceIdentity {
         value.split(whereSeparator: { $0.isWhitespace }).joined().uppercased()
     }
 
-    private static func stableUUID() -> String {
-        if let saved = KeychainStore.read(uuidKey), !saved.isEmpty {
+    /// 稳定种子：决定设备码的输入。按可靠性从高到低取值。
+    private static func stableSeed() -> String {
+        // 1) 新版 Keychain（带 service 隔离 + 固定 accessible，跨重装/重签保留）
+        if let saved = KeychainStore.read(seedKey), !saved.isEmpty {
             return saved
         }
-        let fresh = UUID().uuidString
-        KeychainStore.save(fresh, key: uuidKey)
-        return fresh
+        // 2) 迁移旧版无 service 的 UUID 条目：保住已激活用户原来的设备码
+        if let old = KeychainStore.readLegacy(legacyUUIDKey), !old.isEmpty {
+            KeychainStore.save(old, key: seedKey)
+            return old
+        }
+        // 3) identifierForVendor：同设备 + 同签名身份稳定，删除重装不会变
+        let seed: String
+        if let vendor = UIDevice.current.identifierForVendor?.uuidString, !vendor.isEmpty {
+            seed = "I" + vendor
+        } else {
+            // 4) 极端兜底：随机 UUID（仅在系统不提供 IDFV 时使用）
+            seed = "R" + UUID().uuidString
+        }
+        KeychainStore.save(seed, key: seedKey)
+        return seed
     }
 }
 
@@ -89,9 +112,33 @@ enum Base64URL {
     }
 }
 
-/// 最小 Keychain 封装：设备 UUID 存这里，删除 App 后仍然存在
+/// Keychain 封装（v2 修复）：
+/// - 所有条目带固定 kSecAttrService 隔离，避免与其他 App 的同名 account 冲突。
+/// - 固定 kSecAttrAccessible = AfterFirstUnlock，后台也可读取，且跨重装保留。
+/// - 保留 readLegacy 仅用于迁移旧版无 service 的条目。
 enum KeychainStore {
+    private static let service = "dev.reloc.activation"
+
+    private static func baseQuery(_ key: String) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: key
+        ]
+    }
+
     static func read(_ key: String) -> String? {
+        var query = baseQuery(key)
+        query[kSecReturnData as String] = kCFBooleanTrue as Any
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    /// 读取旧版（无 service）条目，仅用于一次性迁移
+    static func readLegacy(_ key: String) -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrAccount as String: key,
@@ -107,23 +154,21 @@ enum KeychainStore {
     @discardableResult
     static func save(_ value: String, key: String) -> Bool {
         let data = Data(value.utf8)
-        let base: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: key
-        ]
-        var status = SecItemAdd(base.merging([kSecValueData as String: data]) { _, new in new } as CFDictionary, nil)
+        var add = baseQuery(key)
+        add[kSecValueData as String] = data
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        var status = SecItemAdd(add as CFDictionary, nil)
         if status == errSecDuplicateItem {
-            status = SecItemUpdate(base as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+            status = SecItemUpdate(
+                baseQuery(key) as CFDictionary,
+                [kSecValueData as String: data] as CFDictionary
+            )
         }
         return status == errSecSuccess
     }
 
     @discardableResult
     static func remove(_ key: String) -> Bool {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: key
-        ]
-        return SecItemDelete(query as CFDictionary) == errSecSuccess
+        SecItemDelete(baseQuery(key) as CFDictionary) == errSecSuccess
     }
 }
